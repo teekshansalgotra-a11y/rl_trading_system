@@ -1,143 +1,114 @@
-# RL Trading System
+# RL Trading System — BTC-USD
 
-> Algorithmic trading using Reinforcement Learning — BTC-USD | PPO Agent | Custom Gymnasium Environment
+A reinforcement learning trading agent that trades BTC-USD on 1-hour candles. The agent uses PPO (Proximal Policy Optimization) to decide when to go long or short and where to place stop-loss and take-profit levels, trained and evaluated on real historical price data.
 
----
+## What This Project Does
 
-## Overview
+The system learns a trading policy from historical Bitcoin price action rather than following hand-coded rules. It engineers technical features from raw OHLCV data, discovers recurring market regimes using unsupervised clustering, then trains a reinforcement learning agent inside a custom trading environment that models realistic trading costs (commission and slippage). The trained agent is backtested on unseen data and evaluated using standard risk-adjusted trading metrics.
 
-This project builds a complete reinforcement learning-based trading system from scratch. A PPO (Proximal Policy Optimization) agent is trained to trade Bitcoin on 1-hour candles, learning to enter long/short positions, manage risk via stop-loss and take-profit levels, and maximize risk-adjusted returns (R-multiples).
+## How It Works
 
-The system covers the full pipeline:
-- Real OHLCV market data loading via Yahoo Finance
-- Technical indicator feature engineering (RSI, MACD, Bollinger Bands)
-- Unsupervised pattern discovery via KMeans clustering
-- A custom Gymnasium trading environment with realistic costs
-- PPO training via Stable-Baselines3
-- Backtesting with equity curve and performance metrics
+**1. Data Collection**
+Six months of hourly BTC-USD candles are pulled via the `yfinance` API over a fixed historical window, so results are reproducible across machines and re-runs rather than shifting with a rolling "last 6 months" window.
 
----
+**2. Feature Engineering**
+From the raw OHLCV data, the pipeline computes:
+- **RSI** (Relative Strength Index) — momentum, overbought/oversold signal
+- **MACD** and signal line — trend direction and momentum shifts
+- **Bollinger Bands** (width) — volatility regime
+- **Candle-shape features** — body size, high-low range, upper/lower wicks, price change
 
-## Results (Representative Run)
+**3. Pattern Discovery**
+The data is split 80/20 into train and test sets. Features are standardized and clustered with **KMeans (k=6)** to identify recurring market regimes (e.g. high-volatility trending vs. low-volatility ranging conditions). The resulting cluster label is fed back into the agent as an additional feature, giving it a sense of "what kind of market this is" at each step.
+
+**4. Custom Trading Environment**
+A custom `Gymnasium` environment models the trading process:
+- **Observation space**: market features + cluster label + current position + unrealized P&L + time in trade
+- **Action space**: three continuous outputs — action type (hold / long / short / close), stop-loss distance (0.5%–3%), take-profit distance (1%–6%)
+- **Reward**: measured in **R-multiples** (profit relative to risk taken) rather than raw dollars, so a trade that hits take-profit scores `+R` and a trade that hits stop-loss scores `-1R`
+- **Trading costs**: 0.1% commission + 0.05% slippage applied per trade to reflect real execution costs
+
+**5. Training & Backtesting**
+A PPO agent (Stable-Baselines3) is trained for 100,000 timesteps on the training set, then evaluated on the held-out 20% test set it has never seen. The backtest tracks equity over time and produces a full trade log.
+
+## Results
+
+Backtest performance on the held-out test set:
 
 | Metric | Value |
 |---|---|
 | Starting Equity | $10,000 |
-| Final Equity | $10,153 |
-| Total Return | +1.53% |
-| Sharpe Ratio | 0.749 |
-| Max Drawdown | -4.38% |
-| Total Trades | 46 |
-| Win Rate | 45.7% |
-| Avg R-Multiple | +0.035R |
+| Final Equity | $11,399 |
+| Total Return | 13.99% |
+| Sharpe Ratio | 2.671 |
+| Max Drawdown | -9.11% |
+| Total Trades | 44 |
+| Win Rate | 34.1% |
+| Avg R-Multiple | 0.319R |
+| Stop-Loss Hits | 28 |
+| Take-Profit Hits | 14 |
+| Manual Closes | 2 |
 
----
+The win rate sitting below 50% is expected and not a weakness on its own — the strategy follows a "cut losses short, let winners run" profile, where fewer but larger wins (take-profit hits) outweigh more frequent, smaller losses (stop-loss hits). This is reflected in the positive average R-multiple.
 
-## System Architecture
-Raw OHLCV Data (yfinance)
-↓
-Feature Engineering (RSI, MACD, BB, Candle features)
-↓
-Pattern Discovery (KMeans, 6 clusters)
-↓
-Custom RL Environment (Gymnasium)
+## Visualizations
 
-11-dimensional observation space
-3-dimensional continuous action space
-R-multiple reward function
-Commission + slippage simulation
-↓
-PPO Agent Training (Stable-Baselines3, 100K steps)
-↓
-Backtest on Held-Out Test Set (last 20%)
+| | |
+|---|---|
+| ![Price Indicators](visualizations/price_indicators.png) | ![Cluster Regimes](visualizations/cluster_regimes.png) |
+| Price action with RSI, MACD, and candle-based features | BTC price and volatility segmented by discovered market pattern |
 
+![Backtest Results](visualizations/backtest_results.png)
+*Equity curve and R-multiple distribution from the test-set backtest*
 
----
+## Project Structure
 
-## Milestones
+```
+rl_trading_system/
+├── README.md
+├── requirements.txt
+├── .gitignore
+├── LICENSE
+├── notebooks/
+│   └── trading_rl_system.ipynb
+├── visualizations/
+│   ├── price_indicators.png
+│   ├── cluster_regimes.png
+│   └── backtest_results.png
+└── models/
+    └── trading_ppo_model.zip
+```
 
-### Milestone 1 — Data & Feature Engineering
-- Downloads 6 months of BTC-USD hourly data via `yfinance`
-- Computes RSI, MACD, Bollinger Bands, and OHLCV candle features
-- Visualizes price, momentum, and volatility signals
+## Setup & Usage
 
-### Milestone 2 — Pattern Discovery
-- 80/20 train/test split
-- StandardScaler normalization of clustering features
-- KMeans (k=6) fit on training data, predict on test data
-- Cluster labels added as `pattern` feature for the RL agent
+**1. Clone the repository**
+```bash
+git clone https://github.com/teekshansalgotra-a11y/rl_trading_system.git
+cd rl_trading_system
+```
 
-### Milestone 3 — Custom RL Environment
-- **Observation space**: 8 market features + position state + unrealized PnL + steps in trade (11 total)
-- **Action space**: 3-dimensional continuous — action type (hold/long/short/close), SL distance (0.5%–3%), TP distance (1%–6%)
-- **Reward**: R-multiple based — TP hit = +R, SL hit = -1R, manual close = realized PnL / SL distance
-- **Costs**: 0.1% commission + 0.05% slippage per trade
-- Verified with 3 acceptance tests (hold, open/close, TP hit)
+**2. Install dependencies**
+```bash
+pip install -r requirements.txt
+```
 
-### Milestone 4 — Training & Backtest
-- PPO agent trained for 100,000 timesteps on training data
-- Evaluated on unseen test data
-- Reports: total return, Sharpe ratio, max drawdown, win rate, R-multiple distribution
-- Plots: equity curve + trade outcome histogram
+**3. Run the notebook**
+```bash
+jupyter notebook notebooks/trading_rl_system.ipynb
+```
+Run all cells top to bottom (Restart & Run All is recommended) to reproduce data loading, feature engineering, clustering, training, and backtesting end to end.
 
----
+## Reproducibility
 
-## How to Run
-
-**Runtime**: CPU (no GPU required)  
-**Estimated time**: ~7–10 minutes end to end
-
-1. Open the notebook in Google Colab or Jupyter
-2. Run **Runtime → Restart and Run All**
-3. All dependencies install automatically via `pip`
-4. BTC data downloads automatically — no manual uploads needed
-5. Training takes approximately 9 minutes on CPU
-6. All metrics and plots appear inline at the end
-
----
-
-## Design Decisions
-
-| Component | Choice | Rationale |
-|---|---|---|
-| Asset | BTC-USD 1hr | High volatility, 24/7 market, no gaps, clean data |
-| Data source | yfinance | Free, no API key, works directly in Colab |
-| Indicators | RSI, MACD, Bollinger Bands | Momentum + trend + volatility coverage |
-| Candle features | Body, Range, Wicks | Uses all 5 OHLCV columns, not just Close |
-| Pattern discovery | KMeans (k=6) | Fast, interpretable, no labelled data required |
-| RL framework | Gymnasium | Standard interface, required by Stable-Baselines3 |
-| RL algorithm | PPO | Stable training, continuous action support, minimal tuning |
-| Reward | R-multiples | Standardizes outcomes regardless of dollar size |
-| Training steps | 100,000 | Fits within Colab CPU time constraints |
-
----
+All random processes — KMeans initialization and PPO training — are seeded (`SEED = 42`), and the historical data window is fixed rather than relative to the current date. Re-running the notebook end to end on any machine should reproduce the metrics above within minor floating-point tolerance.
 
 ## Known Limitations
 
-- **Training steps**: 100K is insufficient for a 3D continuous action space to fully explore. With a T4 GPU and 1M+ steps, the agent would have a more realistic chance of learning meaningful policies.
-- **SL/TP sizing**: Fixed percentage distances don't adapt to volatility. ATR-based sizing would be more appropriate in high-volatility regimes.
-- **Clustering variance**: KMeans cluster assignments can vary slightly between runs due to initialization sensitivity and library version differences. This is expected and does not indicate a bug — the pipeline remains valid within any single run.
-- **Single train/test split**: A walk-forward validation approach (rolling monthly windows) would more rigorously test generalization to unseen market conditions.
+- **Limited training budget**: 100,000 timesteps is modest for a 3-dimensional continuous action space; a longer training run (1M+ steps) would likely let the agent explore the policy space more thoroughly.
+- **Fixed-percentage stop-loss/take-profit**: sizing is not volatility-adjusted (e.g. ATR-based), so it doesn't adapt to changing market conditions within a trade.
+- **Single train/test split**: results reflect one historical window rather than walk-forward validation across multiple periods, so generalization to different market regimes (e.g. sustained bear markets) is untested.
+- **Performance varies by window**: because the strategy is trained and evaluated on a single 6-month period, results can shift meaningfully on a different historical window — this is a data and training-budget constraint, not a bug.
 
----
+## License
 
-## Future Work
-
-- Train for 1M+ timesteps on a GPU runtime
-- Replace fixed percentage SL/TP with ATR-based dynamic sizing
-- Implement walk-forward validation across multiple time periods
-- Test on out-of-distribution market regimes (e.g., 2022 BTC bear market)
-- Replace KMeans with a time-series-aware clustering method (e.g., DTW)
-
----
-
-## Project Structure
-Trading_RL_System.ipynb   # Main notebook (all code, outputs, and write-up)
-trading_ppo_model.zip     # Saved PPO model (generated after training)
-
----
-
-## Author
-
-**Teekshan Salgotra**  
-Internship Task — Sleekcare Tech
+This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
